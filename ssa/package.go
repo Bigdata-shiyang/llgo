@@ -25,6 +25,7 @@ import (
 	"unsafe"
 
 	"github.com/goplus/llgo/internal/env"
+	"github.com/goplus/llgo/internal/python"
 	"github.com/goplus/llgo/ssa/abi"
 	"github.com/goplus/llvm"
 	"golang.org/x/tools/go/types/typeutil"
@@ -797,6 +798,8 @@ func (p Package) AfterInit(b Builder, ret BasicBlock) {
 			b.Call(afterb.Func.Expr)
 		}
 		if doPyLoadModSyms {
+			// Set up Python environment before loading modules
+			python.AutoSetup()
 			p.pyLoadModSyms(b)
 		}
 	}

@@ -745,7 +745,44 @@ func linkObjFiles(ctx *context, app string, objFiles, linkArgs []string, verbose
 	}
 
 	// Note: Python library dependencies will be handled by rpath
+	
+	// Generate launcher script for Python applications
+	if ctx.buildConf.Goos == "darwin" {
+		err = generatePythonLauncher(app, pythonCacheDir)
+		if err != nil {
+			return fmt.Errorf("failed to generate Python launcher: %v", err)
+		}
+	}
 
+	return nil
+}
+
+// generatePythonLauncher creates a launcher script that sets up Python environment variables
+func generatePythonLauncher(app, pythonCacheDir string) error {
+	pythonDir := filepath.Join(pythonCacheDir, "python")
+	pythonLibDir := filepath.Join(pythonDir, "lib")
+	
+	launcherContent := fmt.Sprintf(`#!/bin/bash
+# Auto-generated launcher script for Python applications
+export DYLD_LIBRARY_PATH="%s"
+export PYTHONHOME="%s"
+exec "./%s" "$@"
+`, pythonLibDir, pythonDir, filepath.Base(app))
+	
+	launcherPath := app + "_launcher"
+	err := os.WriteFile(launcherPath, []byte(launcherContent), 0755)
+	if err != nil {
+		return err
+	}
+	
+	// Also create a symlink with the same name as the app for convenience
+	symlinkPath := app + "_run"
+	os.Remove(symlinkPath) // Remove if exists
+	err = os.Symlink(launcherPath, symlinkPath)
+	if err != nil {
+		return err
+	}
+	
 	return nil
 }
 

@@ -317,6 +317,12 @@ func (p Program) tyInt64() llvm.Type {
 	return p.int64Type
 }
 
+// tySetenv returns the LLVM type for setenv function: int setenv(const char *name, const char *value, int overwrite)
+func (p Program) tySetenv() llvm.Type {
+	paramTypes := []llvm.Type{p.tyVoidPtr(), p.tyVoidPtr(), p.tyInt32()}
+	return llvm.FunctionType(p.tyInt32(), paramTypes, false)
+}
+
 /*
 func (p Program) toTuple(typ *types.Tuple) Type {
 	return &aType{p.toLLVMTuple(typ), rawType{typ}, vkTuple}

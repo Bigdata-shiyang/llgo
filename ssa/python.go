@@ -20,6 +20,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -634,6 +635,34 @@ func (p Package) pyLoadModSyms(b Builder) {
 		objs := mods[modName]
 		b.PyLoadModSyms(modName, objs...)
 	}
+}
+
+// setupPythonEnvironment sets up Python environment variables in the generated code
+func (p Package) setupPythonEnvironment(b Builder) {
+	pythonCacheDir := "/Users/admin/Library/Caches/llgo/python/python-build-standalone-3.12.11"
+	pythonDir := filepath.Join(pythonCacheDir, "python")
+	pythonLibDir := filepath.Join(pythonDir, "lib")
+	
+	// Create setenv function signature
+	charPtr := types.NewPointer(types.Typ[types.Int8])
+	intType := types.Typ[types.Int32]
+	params := types.NewTuple(
+		types.NewParam(token.NoPos, nil, "", charPtr), // name
+		types.NewParam(token.NoPos, nil, "", charPtr), // value
+		types.NewParam(token.NoPos, nil, "", intType), // overwrite
+	)
+	results := types.NewTuple(types.NewParam(token.NoPos, nil, "", intType)) // return int
+	setenvSig := types.NewSignatureType(nil, nil, nil, params, results, false)
+	
+	// Call setenv for DYLD_LIBRARY_PATH
+	dyldPath := b.CStr("DYLD_LIBRARY_PATH")
+	dyldPathVal := b.CStr(pythonLibDir)
+	b.Call(p.pyFunc("setenv", setenvSig), dyldPath, dyldPathVal, b.Const(constant.MakeInt64(1), b.Prog.Int()))
+	
+	// Call setenv for PYTHONHOME
+	pythonHome := b.CStr("PYTHONHOME")
+	pythonHomeVal := b.CStr(pythonDir)
+	b.Call(p.pyFunc("setenv", setenvSig), pythonHome, pythonHomeVal, b.Const(constant.MakeInt64(1), b.Prog.Int()))
 }
 
 func modOf(name string) string {
