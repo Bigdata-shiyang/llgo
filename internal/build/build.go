@@ -470,12 +470,45 @@ func buildAllPkgs(ctx *context, initial []*packages.Package, verbose bool) (pkgs
 				} else {
 					linkFile := expdArgs[0]
 					dir, lib := filepath.Split(linkFile)
-					pkgLinkArgs = append(pkgLinkArgs, "-l"+lib)
-					if dir != "" {
-						pkgLinkArgs = append(pkgLinkArgs, "-L"+dir)
+					
+					// Handle library name properly
+					libName := lib
+					if strings.HasPrefix(lib, "lib") && strings.Contains(lib, ".") {
+						// Extract library name from libname.ext format
+						libName = strings.TrimSuffix(strings.TrimPrefix(lib, "lib"), filepath.Ext(lib))
+					}
+					
+					// Force use cached Python environment for Python libraries
+					if strings.Contains(libName, "python") {
+						pythonCacheDir := "/Users/admin/Library/Caches/llgo/python/python-build-standalone-3.12.11"
+						pythonLibDir := filepath.Join(pythonCacheDir, "python", "lib")
+						
+						// Use -L and -l to specify the library path and name
+						pkgLinkArgs = append(pkgLinkArgs, "-L"+pythonLibDir)
+						pkgLinkArgs = append(pkgLinkArgs, "-lpython3.12")
 						ctx.nLibdir++
+					} else {
+						pkgLinkArgs = append(pkgLinkArgs, "-l"+libName)
+						if dir != "" {
+							pkgLinkArgs = append(pkgLinkArgs, "-L"+dir)
+							ctx.nLibdir++
+						}
 					}
 				}
+				
+				// Add rpath for Python libraries to use cached Python environment
+				if strings.Contains(param, "python") || strings.Contains(expdArgs[0], "python") {
+					pythonCacheDir := "/Users/admin/Library/Caches/llgo/python/python-build-standalone-3.12.11"
+					pythonLibDir := filepath.Join(pythonCacheDir, "lib")
+					
+					// Add rpath arguments for macOS and Linux
+					if ctx.buildConf.Goos == "darwin" {
+						pkgLinkArgs = append(pkgLinkArgs, "-Wl,-rpath,"+pythonLibDir)
+					} else if ctx.buildConf.Goos == "linux" {
+						pkgLinkArgs = append(pkgLinkArgs, "-Wl,-rpath,"+pythonLibDir)
+					}
+				}
+				
 				if ctx.isCheckLinkArgsEnabled {
 					if err := ctx.compiler().CheckLinkArgs(pkgLinkArgs, isWasmTarget(ctx.buildConf.Goos)); err != nil {
 						panic(fmt.Sprintf("test link args '%s' failed\n\texpanded to: %v\n\tresolved to: %v\n\terror: %v", param, expdArgs, pkgLinkArgs, err))
@@ -685,18 +718,42 @@ func linkObjFiles(ctx *context, app string, objFiles, linkArgs []string, verbose
 		buildArgs = append(buildArgs, "-gdwarf-4")
 	}
 
+	// Force use cached Python environment for all Python-related builds
+	pythonCacheDir := "/Users/admin/Library/Caches/llgo/python/python-build-standalone-3.12.11"
+	pythonLibDir := filepath.Join(pythonCacheDir, "python", "lib")
+	
+	// Add rpath arguments for macOS and Linux
+	if ctx.buildConf.Goos == "darwin" {
+		buildArgs = append(buildArgs, "-Wl,-rpath,"+pythonLibDir)
+		// Fix Python library install name to use correct path
+		buildArgs = append(buildArgs, "-Wl,-install_name,"+filepath.Join(pythonLibDir, "libpython3.12.dylib"))
+		// Add additional rpath to handle Python library's internal dependencies
+		buildArgs = append(buildArgs, "-Wl,-rpath,"+pythonLibDir)
+	} else if ctx.buildConf.Goos == "linux" {
+		buildArgs = append(buildArgs, "-Wl,-rpath,"+pythonLibDir)
+	}
+
 	buildArgs = append(buildArgs, ctx.crossCompile.LDFLAGS...)
 	buildArgs = append(buildArgs, ctx.crossCompile.EXTRAFLAGS...)
 	buildArgs = append(buildArgs, objFiles...)
 
 	cmd := ctx.linker()
 	cmd.Verbose = verbose
-	return cmd.Link(buildArgs...)
+	err := cmd.Link(buildArgs...)
+	if err != nil {
+		return err
+	}
+
+	// Note: Python library dependencies will be handled by rpath
+
+	return nil
 }
 
 func isWasmTarget(goos string) bool {
 	return slices.Contains([]string{"wasi", "js", "wasip1"}, goos)
 }
+
+
 
 func genMainModuleFile(ctx *context, rtPkgPath string, pkg *packages.Package, needRuntime, needPyInit bool) (path string, err error) {
 	var (
